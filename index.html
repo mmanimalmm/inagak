@@ -1186,7 +1186,16 @@ function renderZoneMap(items){
     paths.set(item,path);
   }
   function highlight(matches,showScan=false){
-    ranges.replaceChildren(...(showScan?matches.filter(hasRange).map(abilityRange):[]));
+    const visibleRanges=[];
+    if(showScan)for(const item of matches){
+      if(!hasRange(item))continue;
+      // 같은 착지 구역에서 거의 겹치는 탐지 범위만 하나로 표시한다.
+      const [,,x,y]=item.mapRoute;
+      if(item.scanRadius&&visibleRanges.some(other=>other.scanRadius===item.scanRadius&&
+        Math.hypot(other.mapRoute[2]-x,other.mapRoute[3]-y)<=15))continue;
+      visibleRanges.push(item);
+    }
+    ranges.replaceChildren(...visibleRanges.map(abilityRange));
     for(const zone of zones){
       const active=matches.some(item=>zone.items.includes(item));
       zone.button.classList.toggle("hot",active);
