@@ -677,7 +677,11 @@ function routeLine(item,mask){
   group.append(svgElement("path",{d,class:"wall"}),svgElement("path",{d,class:"floor",mask}));
   return group;
 }
-function bySide(){return byMap().filter(x=>x.side===state.side)}
+function lineupSides(item){return item.sides||[item.side]}
+function supportsSide(item,side){return lineupSides(item).includes(side)}
+function activeSide(item){return supportsSide(item,state.side)?state.side:item.side}
+function sideLabel(item){return lineupSides(item).map(side=>SIDE[side]).join("·")}
+function bySide(){return byMap().filter(x=>supportsSide(x,state.side))}
 function atSite(){return bySide().filter(x=>x.site===state.site)}
 function fieldsOf(item){
   if(item.kind!=="molly")return {plant:"",throwFrom:""};
@@ -760,7 +764,7 @@ function renderSides(){
   if(!state.map)return;
   $("sideMap").textContent=state.map;
   document.querySelectorAll("[data-side]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.side===state.side)));
-  document.querySelectorAll("[data-side-count]").forEach(el=>{el.textContent=count(byMap().filter(x=>x.side===el.dataset.sideCount))});
+  document.querySelectorAll("[data-side-count]").forEach(el=>{el.textContent=count(byMap().filter(x=>supportsSide(x,el.dataset.sideCount)))});
 }
 function sitesForMap(){
   const known=THREE_SITE_MAPS.has(state.map)?["A","B","C","미드"]:["A","B","미드"];
@@ -996,7 +1000,7 @@ function renderRecent(){
     if(!item)continue;
     const b=node("button","round",item.title||item.region);
     b.type="button";
-    b.append(node("small",null,[item.map,SIDE[item.side],siteLabel(item.site)].join(" · ")));
+    b.append(node("small",null,[item.map,sideLabel(item),siteLabel(item.site)].join(" · ")));
     b.onclick=()=>{selectContext(item);openViewer(item)};
     box.append(b);
   }
@@ -1018,7 +1022,7 @@ function openViewer(item){
   const src=sourceOf(item);
   $("viewerTitle").textContent=item.region||item.title||"라인업 영상";
   const extra=item.kind==="molly"?[fieldsOf(item).plant,fieldsOf(item).throwFrom+"에서"]: [];
-  $("viewerMeta").textContent=[item.shockRadius?"충격화살":CATS[item.kind]?.label,item.map,SIDE[item.side],siteLabel(item.site),...extra].filter(Boolean).join(" · ");
+  $("viewerMeta").textContent=[item.shockRadius?"충격화살":CATS[item.kind]?.label,item.map,sideLabel(item),siteLabel(item.site),...extra].filter(Boolean).join(" · ");
   $("viewerNote").textContent=item.note||"";
   $("viewerNote").hidden=!item.note;
   const link=$("viewerLink");link.hidden=!src.original;
@@ -1075,7 +1079,7 @@ function renderVideos(){
   const root=$("results");root.replaceChildren();
   if(!state.map)return;
   const list=byMap().filter(item=>
-    (!state.side||item.side===state.side)&&(!state.site||item.site===state.site)&&
+    (!state.side||supportsSide(item,state.side))&&(!state.site||item.site===state.site)&&
     (!molly||!state.plant||fieldsOf(item).plant===state.plant)&&
     (!molly||!state.throwFrom||fieldsOf(item).throwFrom===state.throwFrom)&&
     (!viper||!state.viperGroup||(!item.fullVideo&&!item.directPlay&&(item.group||"기타")===state.viperGroup))
@@ -1099,7 +1103,7 @@ function renderVideos(){
     picture.append(node("span","play-pill",pending?"…":"▶"));
     const meta=node("div","thumb-meta");
     meta.append(node("h3",null,item.title||item.region||"지역명 미등록"));
-    meta.append(node("small",null,SIDE[item.side]+" · "+siteLabel(item.site)));
+    meta.append(node("small",null,sideLabel(item)+" · "+siteLabel(item.site)));
     if(pending)meta.append(node("p","pending-notice","영상 파일 연결 대기"));
     else if(item.region&&item.title&&item.title!==item.region)meta.append(node("p",null,item.region));
     b.append(picture,meta);b.addEventListener("click",()=>openViewer(item));root.append(b);
@@ -1239,7 +1243,7 @@ function renderZoneMap(items){
     for(const item of matches){
       const row=node("button","zone-result");
       row.type="button";row.dataset.id=item.id;
-      row.append(node("small",item.side,SIDE[item.side]),node("span",null,item.title));
+      row.append(node("small",activeSide(item),SIDE[activeSide(item)]),node("span",null,item.title));
       row.onclick=()=>{stopZonePreview();openViewer(item)};
       row.onmouseenter=row.onfocus=()=>highlight([item],true);
       row.onmouseleave=row.onblur=restore;
@@ -1315,9 +1319,9 @@ function renderMapFilters(){
   box.replaceChildren();
   const allItems=onMap();
   const viper=state.kind==="viper";
-  const availableSides=new Set(allItems.filter(x=>x.mapRoute).map(x=>x.side));
+  const availableSides=new Set(allItems.filter(x=>x.mapRoute).flatMap(lineupSides));
   if(viper&&!availableSides.has(state.side))state.side=availableSides.has("atk")?"atk":availableSides.has("def")?"def":null;
-  const items=viper?allItems.filter(x=>x.side===state.side):allItems;
+  const items=viper?allItems.filter(x=>supportsSide(x,state.side)):allItems;
   const groups=new Set(items.filter(x=>x.mapRoute).map(mapGroup));
   const sova=state.kind==="recon";
   const options=[...new Set([...skillOrder[state.kind],...groups])];
@@ -1341,7 +1345,7 @@ function renderMapFilters(){
       box.append(button);
     }
   }
-  const sides=viper?availableSides:new Set(byMap().map(x=>x.side));
+  const sides=viper?availableSides:new Set(byMap().flatMap(lineupSides));
   if((viper&&sides.size)||(state.kind==="molly"&&!listMode&&sides.size>1)){
     if(!sides.has(state.side))state.side="atk";
     const sideBox=node("div","map-sides");
@@ -1377,7 +1381,7 @@ function renderFinder(){
   const empty=state.map&&!onMap().length;
   $("mapTitle").nextElementSibling.textContent=empty?state.map+" · "+CATS[state.kind].label+" 영상 준비 중":"라인업을 확인할 맵을 골라주세요.";
   const all=state.map?(state.kind==="viper"?bySide():byMap()):[];
-  const mapped=all.filter(item=>item.mapRoute&&(listMode||state.kind!=="molly"||!state.side||item.side===state.side));
+  const mapped=all.filter(item=>item.mapRoute&&(listMode||state.kind!=="molly"||!state.side||supportsSide(item,state.side)));
   const supported=mapped.length>0;
   $("zoneStage").hidden=!supported;
   if(!supported)listMode=false;
@@ -1482,7 +1486,7 @@ function renderStars(){
   for(const map of new Set(saved.map(i=>i.map))){
     list.append(node("h4",null,map));
     for(const i of saved.filter(i=>i.map===map)){
-      const b=node("button","round",CATS[i.kind].label+" · "+SIDE[i.side]+" · "+i.title);
+      const b=node("button","round",CATS[i.kind].label+" · "+sideLabel(i)+" · "+i.title);
       b.onclick=()=>{selectContext(i);openViewer(i)};
       list.append(b);
     }
